@@ -1,85 +1,177 @@
-# Docker::Rocketchat Server
+# Puppet Rocket.Chat Module
 
-Rocket is an open-source communication. 
-to learn more about rocketchat visit their github: https://github.com/RocketChat/Rocket.Chat
+A Puppet module for deploying Rocket.Chat with Docker Compose and MongoDB 7.0.
 
-For Desktop apps, it can be downloaded here: https://rocket.chat/download
+## Overview
+
+Rocket.Chat is an open-source team collaboration platform. This Puppet module provides a secure, production-ready deployment using:
+- **Rocket.Chat**: Latest version from the official registry (registry.rocket.chat)
+- **MongoDB 7.0**: Modern NoSQL database with replica set configuration
+- **Nginx**: Reverse proxy with SSL/TLS support
+- **Docker & Docker Compose**: Container orchestration
+
+Learn more about Rocket.Chat:
+- GitHub: https://github.com/RocketChat/Rocket.Chat
+- Documentation: https://docs.rocket.chat
+- Desktop Apps: https://rocket.chat/download
 
 ## Table of Contents
 
 1. [Description](#description)
-1. [Setup - The basics of getting started with rocketchat](#setup)
-    * [Setup requirements](#setup-requirements)
-1. [Usage - Configuration options and additional functionality](#usage)
-
+2. [Requirements](#requirements)
+3. [Setup](#setup)
+4. [Usage](#usage)
+5. [What's New](#whats-new)
 
 ## Description
 
-Rocketchat provided a simple docker-compose file in their site but it is too open for me. Although this module is also a very basic setup using standalone MongoDB replicaSet cluster with Authentication, it could be a start.
-All the certificates used here are self signed. You can provide your own by replacing the secret file.
+This module deploys a secure Rocket.Chat instance with:
+- MongoDB 7.0 replica set with authentication
+- Self-signed SSL certificates (easily replaceable with your own)
+- Nginx reverse proxy configuration
+- Systemd service management
+- Encrypted secrets using eyaml
+
+## Requirements
+
+### System Requirements
+- Docker Engine 20.10+
+- Docker Compose v2.0+
+- Puppet 7.0 or higher
+- 2GB RAM minimum (4GB recommended)
+- 10GB disk space
+
+### Supported Operating Systems
+- Red Hat Enterprise Linux 8, 9
+- CentOS 7, 8, 9
+- Oracle Linux 7, 8, 9
+- Ubuntu 20.04, 22.04, 24.04
+- Debian 10, 11, 12
+
+### Puppet Dependencies
+- voxpupuli/hiera-eyaml >= 3.0.0
 
 ## Setup
-one gotcha here is to change SElinux to be permissive
-```
-# /opt/puppetlabs/bin/facter os.selinux
-{
-  config_mode => "enforcing",
-  config_policy => "targeted",
-  current_mode => "permissive",
-  enabled => true,
-  enforced => false,
-  policy_version => "31"
-}
-```
-or just type 'setenforce 0' before you run puppet agent
 
-If not, you might experience permission denied errors like below:
-```
-Attaching to mongodb
-mongodb       | find: '/data/db': Permission denied
-mongodb       | chown: changing ownership of '/data/db': Permission denied
+### SELinux Configuration
+
+**Important**: SELinux must be set to permissive mode to avoid permission issues with Docker volumes.
+
+Check your SELinux status:
+```bash
+/opt/puppetlabs/bin/facter os.selinux
 ```
 
-### Setup Requirements **OPTIONAL**
+Set to permissive mode:
+```bash
+setenforce 0
+```
 
-in order to use eyaml, you need to install or provide in your puppetfile -- voxpupuli/hiera-eyaml
-To manual install, you can follow this => https://log-it.tech/2017/05/29/install-eyaml-module-on-puppet-master/
+Or permanently modify `/etc/selinux/config` to set `SELINUX=permissive`.
+
+Without this, you may encounter errors like:
+```
+mongodb | find: '/data/db': Permission denied
+mongodb | chown: changing ownership of '/data/db': Permission denied
+```
+
+### Installing eyaml (Required for Encrypted Secrets)
+
+Add to your Puppetfile:
+```ruby
+mod 'voxpupuli/hiera-eyaml', '>= 3.0.0'
+```
+
+Or install manually: https://log-it.tech/2017/05/29/install-eyaml-module-on-puppet-master/
 
 ## Usage
-```
-just change the secrets.yml
 
-to encrypt:
-# String (encrypting usernames)
-  /usr/local/bin/eyaml encrypt --pkcs7-public-key=/etc/puppetlabs/puppet/eyaml/public_key.pkcs7.pem -o string -s "string"
-# Password (will get prompted to enter a string --encrypting passwords)
-  /usr/local/bin/eyaml encrypt --pkcs7-public-key=/etc/puppetlabs/puppet/eyaml/public_key.pkcs7.pem -o string -p
-# Files (encrypting keys)
-  /usr/local/bin/eyaml encrypt --pkcs7-public-key=/etc/puppetlabs/puppet/eyaml/public_key.pkcs7.pem -o string -f $file
-```
-after replacing secrets, run 'puppet agent -t'
-```
-# check rocketchat service
+### 1. Configure Encrypted Secrets
 
-$ systemctl status rocketchat
+Edit `data/secrets.yaml` with your encrypted credentials.
+
+Encrypt values using eyaml:
+
+```bash
+# Encrypt usernames
+/usr/local/bin/eyaml encrypt --pkcs7-public-key=/etc/puppetlabs/puppet/eyaml/public_key.pkcs7.pem -o string -s "username"
+
+# Encrypt passwords (interactive)
+/usr/local/bin/eyaml encrypt --pkcs7-public-key=/etc/puppetlabs/puppet/eyaml/public_key.pkcs7.pem -o string -p
+
+# Encrypt files (e.g., SSL certificates)
+/usr/local/bin/eyaml encrypt --pkcs7-public-key=/etc/puppetlabs/puppet/eyaml/public_key.pkcs7.pem -o string -f certificate.crt
+```
+
+### 2. Apply the Puppet Module
+
+```bash
+puppet agent -t
+```
+
+### 3. Verify Installation
+
+Check the Rocket.Chat service:
+```bash
+systemctl status rocketchat
+```
+
+Expected output:
+```
 ● rocketchat.service - Rocketchat
-   Loaded: loaded (/etc/systemd/system/rocketchat.service; enabled; vendor preset: disabled)
-   Active: active (exited) since Sat 2021-10-16 04:58:09 UTC; 2h 29min ago
-  Process: 2085 ExecStart=/usr/bin/docker-compose up -d (code=exited, status=0/SUCCESS)
- Main PID: 2085 (code=exited, status=0/SUCCESS)
-    Tasks: 0
-   Memory: 0B
-   CGroup: /system.slice/rocketchat.service
-
-Oct 16 04:58:09 rocketchat1.mylabserver.com systemd[1]: Started Rocketchat.
-
-# check docker if status are up
-
-CONTAINER ID        IMAGE                COMMAND                  CREATED              STATUS                        PORTS                      NAMES
-dcab23c4913d        rocket.chat:latest   "node main.js"           About a minute ago   Up About a minute             0.0.0.0:3000->3000/tcp     rocket.chat
-c508e75231f0        rocketchat_mongo     "docker-entrypoint..."   About a minute ago   Up About a minute (healthy)   0.0.0.0:27017->27017/tcp   mongodb
+   Loaded: loaded (/etc/systemd/system/rocketchat.service; enabled)
+   Active: active (running)
 ```
-if all are good and running.
 
-Start to configure the server through browser - https://yourserverhostname
+Check Docker containers:
+```bash
+docker ps
+```
+
+Expected output:
+```
+CONTAINER ID   IMAGE                                          STATUS                   PORTS
+abc123def456   registry.rocket.chat/rocketchat/rocket.chat   Up 5 minutes (healthy)   0.0.0.0:3000->3000/tcp
+789ghi012jkl   mongo:7.0                                      Up 5 minutes (healthy)   0.0.0.0:27017->27017/tcp
+```
+
+### 4. Access Rocket.Chat
+
+Open your browser and navigate to:
+```
+https://your-server-hostname
+```
+
+Complete the initial setup wizard to configure your Rocket.Chat instance.
+
+## What's New
+
+### Version 1.0.0 (2025)
+
+This major update brings the module up to date with modern Rocket.Chat deployments:
+
+**Updated Components:**
+- **MongoDB 7.0**: Upgraded from MongoDB 4.2 (required for Rocket.Chat 7.x+)
+- **Rocket.Chat Image**: Now using official registry (`registry.rocket.chat/rocketchat/rocket.chat`)
+- **Docker Compose**: Updated to version 3.8 with modern configuration
+- **Health Checks**: Updated to use `mongosh` instead of deprecated `mongo` shell
+
+**Improved Features:**
+- Added restart policies (`unless-stopped`) for better container management
+- Enhanced health check configuration with proper timeouts and retries
+- Added deployment tracking environment variables
+- Improved metadata with expanded OS support (Ubuntu, Debian)
+- Updated Puppet version requirements (7.0 - 9.0)
+
+**Security:**
+- Maintained authentication and replica set configuration
+- SSL/TLS support with Nginx reverse proxy
+- Encrypted secrets management with eyaml
+
+**Breaking Changes:**
+- Requires Puppet 7.0+ (was 6.21+)
+- Uses MongoDB 7.0 (migration from 4.2 may require intermediate upgrades)
+- Docker Compose v2 format
+
+For upgrade instructions from older versions, please see the [Migration Guide](MIGRATION.md).
 
